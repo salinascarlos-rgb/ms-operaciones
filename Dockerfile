@@ -6,7 +6,8 @@
 FROM maven:3.9-eclipse-temurin-21 AS dependencias
 WORKDIR /app
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+ENV MAVEN_OPTS="-Djava.net.preferIPv4Stack=true"
+RUN mvn -B dependency:go-offline
 
 # ---------- Desarrollo: el código se monta desde el computador ----------
 FROM dependencias AS dev

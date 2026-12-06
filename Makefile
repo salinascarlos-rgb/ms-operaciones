@@ -34,7 +34,7 @@ clean: ## Borra contenedores, volúmenes (datos) y la carpeta target
 test: ## Corre todas las pruebas con cobertura dentro de Docker (Testcontainers levanta PostGIS y Redis)
 	docker run --rm -v "$(CURDIR)":/app -v ms-operaciones-m2:/root/.m2 \
 	  -v /var/run/docker.sock:/var/run/docker.sock \
-	  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal --add-host=host.docker.internal:host-gateway \
+	  -e MAVEN_OPTS=-Djava.net.preferIPv4Stack=true -e TESTCONTAINERS_RYUK_DISABLED=true -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal --add-host=host.docker.internal:host-gateway \
 	  -w /app $(MAVEN) mvn -B verify
 	@echo "Cobertura: target/site/jacoco/index.html"
 
