@@ -1,0 +1,12 @@
+# Perfil de desarrollo (SPRING_PROFILES_ACTIVE=dev): agrega cuadrillas y técnicos de prueba.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/datos-prueba
+  devtools:
+    restart:
+      poll-interval: 1s
+      quiet-period: 400ms
+
+logging:
+  level:
+    co.alumbrado.operaciones: DEBUG

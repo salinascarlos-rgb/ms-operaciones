@@ -1,0 +1,6 @@
+# Reglas para revisar docs/api.yml con Redocly (job "contrato" del CI).
+extends:
+  - recommended
+rules:
+  # Servicio interno: no valida tokens; la seguridad la aplica el BFF y la identidad llega en cabeceras (ADR-0016).
+  security-defined: off

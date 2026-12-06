@@ -1,0 +1,1343 @@
+openapi: 3.0.3
+info:
+  title: ms-operaciones
+  version: 1.3.0
+  description: 'Cuadrillas, jornadas, rutas, órdenes, visitas, evidencia y auditoría. Escucha el stream eventos.reportes
+    (proyección reporte_asignable) y publica en eventos.operaciones. Los identificadores son enteros, como en db-operaciones.
+
+
+    Solo el BFF llama a este servicio, por la red interna de Docker. El servicio no valida tokens: el BFF ya validó
+    el token y el rol, y envía la identidad en las cabeceras X-Usuario-Id, X-Usuario-Rol y X-Correlation-Id (ADR-0016).
+    Las operaciones protegidas responden 403 si falta la identidad o si el rol no puede actuar sobre ese recurso.
+    Los errores usan el esquema Error.
+
+
+    BORRADOR generado a partir de docs/04-seeds/queries-actions (v1.1). Las rutas, entradas, respuestas y errores
+    salen de ese documento; los nombres de campos y los formatos de error son propuestas por confirmar con el equipo.
+    Cada operación indica su origen (x-origen) y los roles que la usan (x-roles, según la matriz de seguridad-y-privacidad.md).'
+  license:
+    name: Ver LICENSE del repositorio
+servers:
+- url: http://ms-operaciones:8080
+  description: Red interna de Docker (solo el BFF lo llama)
+tags:
+- name: Rutas
+- name: Órdenes
+- name: Jornada
+- name: Evidencias
+- name: Visitas
+- name: Auditoría
+- name: Cuadrillas
+- name: Salud
+paths:
+  /rutas/sugerencia:
+    get:
+      operationId: sugerirRuta
+      tags:
+      - Rutas
+      summary: Sugerir ruta
+      x-origen: Query 6 · JS 4.2
+      x-roles:
+      - SUPERVISOR
+      description: Principales asignables de la zona (luminaria identificada y sin orden activa), ordenados empezando
+        por la mayor prioridad y luego por cercanía. Sugiere la cuadrilla activa con miembros ese día cuya base
+        está más cerca del grupo. Hoy devuelve un solo grupo por zona.
+      parameters:
+      - name: zona
+        in: query
+        required: true
+        schema:
+          type: integer
+        description: zona_id de la zona
+      - name: fecha
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Fecha de la ruta (por defecto hoy)
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Grupos de principales asignables por cercanía
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GrupoSugerido'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+  /jornada:
+    get:
+      operationId: consultarJornada
+      tags:
+      - Jornada
+      summary: Consultar jornada
+      x-origen: Query 7 · JS 3.1
+      x-roles:
+      - TECNICO
+      description: La cuadrilla del técnico hoy determina la ruta. Devuelve la ruta aunque la jornada no se haya
+        iniciado (jornada_id nulo). El BFF completa los radicados con el detalle de ms-reportes.
+      parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Ruta del día con paradas ordenadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Jornada'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+  /auditoria/pendientes:
+    get:
+      operationId: revisarVisitasPendientes
+      tags:
+      - Auditoría
+      summary: Revisar visitas pendientes
+      x-origen: Query 8 · JS 5.1, JS 5.2
+      x-roles:
+      - AUDITOR
+      - SUPERVISOR
+      parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Visitas REPARADAS sin dictamen; primero las que tienen alertas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VisitaPendiente'
+        '403':
+          $ref: '#/components/responses/403'
+  /rutas:
+    post:
+      operationId: asignarRuta
+      tags:
+      - Rutas
+      summary: Asignar una ruta
+      x-origen: Action 7 · JS 4.2
+      x-roles:
+      - SUPERVISOR
+      description: Saga 1, paso T1. Valida contra la proyección reporte_asignable que cada principal tenga la luminaria
+        identificada y no tenga otra orden activa; crea una orden ASIGNADA por principal y las paradas en el orden
+        recibido. Si la cuadrilla ya tiene ruta ese día, las paradas se agregan al final. Publica RutaAsignada.
+        Si ms-reportes no puede programar un reporte (ProgramacionRechazada), la orden se cancela y se retira su
+        parada (compensación C1).
+      parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NuevaRuta'
+      responses:
+        '201':
+          description: Ruta y órdenes ASIGNADAS; la confirmación de cada reporte llega después
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RutaCreada'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+          description: Un principal ya tiene orden activa o dejó de ser asignable
+  /ordenes/{id}/reasignar:
+    post:
+      operationId: reasignarOrden
+      tags:
+      - Órdenes
+      summary: Reasignar una orden
+      x-origen: Action 8 · JS 4.2
+      x-roles:
+      - SUPERVISOR
+      description: Publica OrdenReasignada (saga 5).
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reasignacion'
+      responses:
+        '200':
+          description: Orden movida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdenRuta2'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /ordenes/{id}/retirar:
+    post:
+      operationId: retirarParada
+      tags:
+      - Órdenes
+      summary: Retirar una parada
+      x-origen: Action 9 · JS 4.2
+      x-roles:
+      - SUPERVISOR
+      description: Publica OrdenCancelada; ms-reportes devuelve el principal a RECIBIDO (saga 6).
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Orden CANCELADA por RETIRADA_POR_SUPERVISOR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdenEstado'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /ordenes/{id}/reprogramar:
+    post:
+      operationId: reprogramarOrden
+      tags:
+      - Órdenes
+      summary: Reprogramar una orden
+      x-origen: Action 10 · JS 4.2
+      x-roles:
+      - SUPERVISOR
+      description: Orden SUSPENDIDA. Publica OrdenReprogramada.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reprogramacion'
+      responses:
+        '200':
+          description: Orden reactivada en ASIGNADA
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdenRuta2'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /jornada/iniciar:
+    post:
+      operationId: iniciarJornada
+      tags:
+      - Jornada
+      summary: Iniciar la jornada
+      x-origen: Action 11 · JS 3.1
+      x-roles:
+      - TECNICO
+      description: 'La cuadrilla y la fecha salen de la membresía del técnico hoy (hora de Colombia), no del cliente:
+        así nadie inicia la jornada de otra cuadrilla. Publica JornadaIniciada.'
+      parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Jornada iniciada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JornadaResultado'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          description: El técnico no está en una cuadrilla hoy o no tiene jornada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/409'
+  /jornada/finalizar:
+    post:
+      operationId: finalizarJornada
+      tags:
+      - Jornada
+      summary: Finalizar la jornada
+      x-origen: Action 12 · JS 3.1, JS 4.2
+      x-roles:
+      - TECNICO
+      description: 'Las órdenes ASIGNADAS que no se atendieron pasan a la ruta del día siguiente de la misma cuadrilla
+        (se crea si no existe). Las SUSPENDIDAS se quedan: las reprograma el supervisor. Publica JornadaFinalizada.'
+      parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Jornada finalizada con las órdenes pendientes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JornadaResultado'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          description: El técnico no está en una cuadrilla hoy o no tiene jornada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/409'
+  /ordenes/{id}/evidencias/urls:
+    post:
+      operationId: pedirUrlsSubida
+      tags:
+      - Evidencias
+      summary: Pedir URLs de subida
+      x-origen: Action 13 · JS 3.2
+      x-roles:
+      - TECNICO
+      description: Firma una URL por foto si la orden estaba asignada a la cuadrilla del técnico a la hora de la
+        visita (ocurrida_en). Sube a pendientes/{id_operacion}/.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolicitudUrlsEvidencia'
+      responses:
+        '200':
+          description: Claves y URLs firmadas de subida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlsEvidencia'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /ordenes/{id}/visitas:
+    post:
+      operationId: registrarVisita
+      tags:
+      - Visitas
+      summary: Registrar una visita
+      x-origen: Action 14 · JS 3.2
+      x-roles:
+      - TECNICO
+      description: 'REPARADA exige fotos tomadas con la cámara de la app: luminaria intervenida con código de poste
+        y luminaria encendida. Más de 50 m del poste marca alerta. NO_REPARADA deja la orden SUSPENDIDA. Publica
+        ReparacionRegistrada o VisitaSinReparacion. 409 por conflicto de versión o asignación, salvo visita válida
+        anterior a la reasignación.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Igual al id_operacion de la visita
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Visita'
+      responses:
+        '201':
+          description: Visita registrada. Repetir la misma confirmación devuelve la respuesta guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitaRegistrada'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '422':
+          $ref: '#/components/responses/422'
+  /auditoria/{visitaId}/aprobar:
+    post:
+      operationId: aprobarVisita
+      tags:
+      - Auditoría
+      summary: Aprobar la visita
+      x-origen: Action 15 · JS 5.1
+      x-roles:
+      - AUDITOR
+      description: El auditor no puede ser quien registró la visita. Publica CierreAprobado.
+      parameters:
+      - name: visitaId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Dictamen APROBADA
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dictamen'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /auditoria/{visitaId}/rechazar:
+    post:
+      operationId: rechazarVisita
+      tags:
+      - Auditoría
+      summary: Rechazar la visita
+      x-origen: Action 16 · JS 5.2
+      x-roles:
+      - AUDITOR
+      description: Observación obligatoria. Publica CierreRechazado; ms-reportes devuelve el principal a PROGRAMADO
+        (saga 3).
+      parameters:
+      - name: visitaId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rechazo'
+      responses:
+        '200':
+          description: Dictamen RECHAZADA; la orden vuelve a ASIGNADA con la misma cuadrilla
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dictamen'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /cuadrillas:
+    get:
+      operationId: listarCuadrillas
+      tags:
+      - Cuadrillas
+      summary: Listar cuadrillas
+      x-origen: Action 19 · JS 6.1; Query 6 · JS 4.2
+      x-roles:
+      - SUPERVISOR
+      - ADMINISTRADOR
+      description: Cuadrillas con su membresía de la fecha indicada (por defecto, hoy en Colombia).
+      parameters:
+      - name: fecha
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Cuadrillas ordenadas por nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CuadrillaResultado'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+    post:
+      operationId: crearCuadrilla
+      tags:
+      - Cuadrillas
+      summary: Crear una cuadrilla
+      x-origen: Action 19 · JS 6.1
+      x-roles:
+      - ADMINISTRADOR
+      parameters:
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Cuadrilla'
+      responses:
+        '201':
+          description: Cuadrilla creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuadrillaResultado'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '409':
+          description: Ya existe una cuadrilla con ese nombre
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /cuadrillas/{id}:
+    put:
+      operationId: actualizarCuadrilla
+      tags:
+      - Cuadrillas
+      summary: Actualizar una cuadrilla
+      x-origen: Action 19 · JS 6.1
+      x-roles:
+      - ADMINISTRADOR
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Cuadrilla'
+      responses:
+        '200':
+          description: Cuadrilla actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuadrillaResultado'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+  /cuadrillas/{id}/miembros:
+    put:
+      operationId: actualizarMiembrosCuadrilla
+      tags:
+      - Cuadrillas
+      summary: Actualizar los miembros de una cuadrilla por fecha
+      x-origen: Action 19 · JS 6.1
+      x-roles:
+      - ADMINISTRADOR
+      description: Un técnico no puede estar en dos cuadrillas el mismo día (409). Si el técnico no existe se registra
+        con su usuario de Keycloak; los usuarios y roles se administran en Keycloak.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/UsuarioId'
+      - $ref: '#/components/parameters/UsuarioRol'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Miembros'
+      responses:
+        '200':
+          description: Membresía del día actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuadrillaResultado'
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+  /ping:
+    get:
+      operationId: ping
+      tags:
+      - Salud
+      summary: 'Liveness: el proceso está vivo'
+      responses:
+        '200':
+          description: Vivo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  estado:
+                    type: string
+                    enum:
+                    - ok
+  /health:
+    get:
+      operationId: health
+      tags:
+      - Salud
+      summary: 'Readiness: el servicio y sus dependencias están listos'
+      description: Comprueba sus dependencias (base de datos, Redis o S3). El compose lo usa como healthcheck (ADR-0016).
+      responses:
+        '200':
+          description: Listo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Estado'
+        '503':
+          description: Una dependencia no responde
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Estado'
+components:
+  schemas:
+    Prioridad:
+      type: string
+      enum:
+      - EMERGENCIA
+      - ALTA
+      - NORMAL
+    EstadoOrden:
+      type: string
+      enum:
+      - ASIGNADA
+      - EN_REVISION
+      - SUSPENDIDA
+      - APROBADA
+      - CANCELADA
+      description: Estados de la orden (modelo de dominio).
+    TipoFoto:
+      type: string
+      enum:
+      - INTERVENIDA
+      - ENCENDIDA
+      - ANTES
+    Ubicacion:
+      type: object
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lon:
+          type: number
+          minimum: -180
+          maximum: 180
+      required:
+      - lat
+      - lon
+      example:
+        lat: 3.4372
+        lon: -76.5225
+    Parada:
+      type: object
+      properties:
+        posicion:
+          type: integer
+        orden_id:
+          type: integer
+          format: int64
+        version_orden:
+          type: integer
+        radicado:
+          type: string
+        ubicacion:
+          $ref: '#/components/schemas/Ubicacion'
+        prioridad:
+          $ref: '#/components/schemas/Prioridad'
+        observacion_auditor:
+          type: string
+          nullable: true
+      required:
+      - posicion
+      - orden_id
+      - version_orden
+      - radicado
+    GrupoSugerido:
+      type: object
+      properties:
+        cuadrilla_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Nulo si no hay cuadrillas con miembros ese día
+        cuadrilla_nombre:
+          type: string
+          nullable: true
+        paradas:
+          type: array
+          items:
+            type: object
+            properties:
+              radicado:
+                type: string
+              prioridad:
+                $ref: '#/components/schemas/Prioridad'
+              vence_en:
+                type: string
+                format: date-time
+                nullable: true
+              cantidad_reportes:
+                type: integer
+              ubicacion:
+                $ref: '#/components/schemas/Ubicacion'
+            required:
+            - radicado
+            - prioridad
+            - ubicacion
+      required:
+      - paradas
+    Jornada:
+      type: object
+      properties:
+        jornada_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Nulo si no se ha iniciado
+        fecha:
+          type: string
+          format: date
+        cuadrilla_id:
+          type: integer
+          format: int64
+        iniciada_en:
+          type: string
+          format: date-time
+          nullable: true
+        paradas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Parada'
+        ruta_id:
+          type: integer
+          format: int64
+        finalizada_en:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - fecha
+      - cuadrilla_id
+      - ruta_id
+      - paradas
+    NuevaRuta:
+      type: object
+      properties:
+        cuadrilla_id:
+          type: integer
+          format: int64
+        fecha:
+          type: string
+          format: date
+        radicados:
+          type: array
+          items:
+            type: string
+            description: Radicado principal
+          minItems: 1
+          maxItems: 50
+      required:
+      - cuadrilla_id
+      - fecha
+      - radicados
+      description: Los radicados van en el orden de las paradas que confirma el supervisor.
+      example:
+        cuadrilla_id: 1
+        fecha: '2026-12-09'
+        radicados:
+        - AP-2026-K2M8QD
+        - AP-2026-7F3K9Q
+    OrdenRuta:
+      type: object
+      properties:
+        orden_id:
+          type: integer
+          format: int64
+        radicado:
+          type: string
+        posicion:
+          type: integer
+        estado:
+          $ref: '#/components/schemas/EstadoOrden'
+      required:
+      - orden_id
+      - radicado
+      - posicion
+      - estado
+    RutaCreada:
+      type: object
+      properties:
+        ruta_id:
+          type: integer
+          format: int64
+        ordenes:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrdenRuta'
+        cuadrilla_id:
+          type: integer
+          format: int64
+        fecha:
+          type: string
+          format: date
+      required:
+      - ruta_id
+      - ordenes
+    Reasignacion:
+      type: object
+      properties:
+        cuadrilla_destino_id:
+          type: integer
+          format: int64
+        ruta_destino_id:
+          type: integer
+          format: int64
+        fecha_destino:
+          type: string
+          format: date
+      required:
+      - cuadrilla_destino_id
+      description: Se indica la ruta o la fecha de destino.
+    OrdenRuta2:
+      type: object
+      properties:
+        orden_id:
+          type: integer
+          format: int64
+        cuadrilla_id:
+          type: integer
+          format: int64
+        ruta_id:
+          type: integer
+          format: int64
+    OrdenEstado:
+      type: object
+      properties:
+        orden_id:
+          type: integer
+          format: int64
+        estado:
+          $ref: '#/components/schemas/EstadoOrden'
+      required:
+      - orden_id
+      - estado
+    Reprogramacion:
+      type: object
+      properties:
+        ruta_destino_id:
+          type: integer
+          format: int64
+      required:
+      - ruta_destino_id
+    JornadaResultado:
+      type: object
+      properties:
+        jornada_id:
+          type: integer
+          format: int64
+        iniciada_en:
+          type: string
+          format: date-time
+        finalizada_en:
+          type: string
+          format: date-time
+          nullable: true
+        cuadrilla_id:
+          type: integer
+          format: int64
+        fecha:
+          type: string
+          format: date
+        ordenes_trasladadas:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrdenRuta'
+          description: 'Solo al finalizar: órdenes que pasaron a la ruta del día siguiente'
+      required:
+      - jornada_id
+    FotoSolicitada:
+      type: object
+      properties:
+        tipo:
+          $ref: '#/components/schemas/TipoFoto'
+        sha256:
+          type: string
+          pattern: ^[a-fA-F0-9]{64}$
+      required:
+      - tipo
+      - sha256
+    SolicitudUrlsEvidencia:
+      type: object
+      properties:
+        id_operacion:
+          type: string
+          format: uuid
+        ocurrida_en:
+          type: string
+          format: date-time
+        version_orden:
+          type: integer
+        fotos:
+          type: array
+          items:
+            $ref: '#/components/schemas/FotoSolicitada'
+      required:
+      - id_operacion
+      - ocurrida_en
+      - version_orden
+      - fotos
+    UrlsEvidencia:
+      type: object
+      properties:
+        urls:
+          type: array
+          items:
+            type: object
+            properties:
+              tipo:
+                $ref: '#/components/schemas/TipoFoto'
+              clave:
+                type: string
+              url_subida:
+                type: string
+                format: uri
+        expira_en:
+          type: string
+          format: date-time
+      required:
+      - urls
+    Evidencia:
+      type: object
+      properties:
+        clave:
+          type: string
+        tipo:
+          $ref: '#/components/schemas/TipoFoto'
+        sha256:
+          type: string
+        latitud:
+          type: number
+        longitud:
+          type: number
+        tomada_en:
+          type: string
+          format: date-time
+      required:
+      - clave
+      - tipo
+      - sha256
+      - tomada_en
+    Visita:
+      type: object
+      properties:
+        id_operacion:
+          type: string
+          format: uuid
+        version_orden:
+          type: integer
+        ocurrida_en:
+          type: string
+          format: date-time
+        resultado:
+          type: string
+          enum:
+          - REPARADA
+          - NO_REPARADA
+        motivo_no_reparacion:
+          type: string
+          enum:
+          - FALTA_MATERIAL
+          - ACCESO_IMPEDIDO
+          - CONDICIONES_INSEGURAS
+          - REQUIERE_OTRA_CUADRILLA
+          - FALLA_NO_CONSTATADA
+          description: Obligatorio si NO_REPARADA. Valores tomados del texto de la Action 14.
+        observaciones:
+          type: string
+        evidencias:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evidencia'
+      required:
+      - id_operacion
+      - version_orden
+      - ocurrida_en
+      - resultado
+    VisitaRegistrada:
+      type: object
+      properties:
+        visita_id:
+          type: integer
+          format: int64
+        resultado:
+          type: string
+        estado_orden:
+          $ref: '#/components/schemas/EstadoOrden'
+        alertas:
+          type: array
+          items:
+            type: string
+            enum:
+            - DISTANCIA_MAYOR_50M
+            - REPORTE_POSTERIOR
+            - REINCIDENCIA
+      required:
+      - visita_id
+      - estado_orden
+    VisitaPendiente:
+      type: object
+      properties:
+        visita_id:
+          type: integer
+          format: int64
+        orden_id:
+          type: integer
+          format: int64
+        poste_codigo:
+          type: string
+        ocurrida_en:
+          type: string
+          format: date-time
+        alertas:
+          type: array
+          items:
+            type: string
+            enum:
+            - DISTANCIA_MAYOR_50M
+            - REPORTE_POSTERIOR
+            - REINCIDENCIA
+        fotos:
+          type: array
+          items:
+            type: object
+            properties:
+              tipo:
+                $ref: '#/components/schemas/TipoFoto'
+              url_lectura:
+                type: string
+                format: uri
+                description: Válida 5 minutos
+      required:
+      - visita_id
+      - orden_id
+    Rechazo:
+      type: object
+      properties:
+        observacion:
+          type: string
+          minLength: 1
+      required:
+      - observacion
+    Dictamen:
+      type: object
+      properties:
+        visita_id:
+          type: integer
+          format: int64
+        dictamen:
+          type: string
+          enum:
+          - APROBADA
+          - RECHAZADA
+        observacion:
+          type: string
+          nullable: true
+        estado_orden:
+          $ref: '#/components/schemas/EstadoOrden'
+      required:
+      - visita_id
+      - dictamen
+      - estado_orden
+    Cuadrilla:
+      type: object
+      properties:
+        nombre:
+          type: string
+          maxLength: 60
+        zona_id:
+          type: integer
+          description: Id de la zona base (el mismo zona_id de los eventos de ms-reportes)
+        base:
+          $ref: '#/components/schemas/Ubicacion'
+      required:
+      - nombre
+      - zona_id
+      - base
+      example:
+        nombre: Cuadrilla 4
+        zona_id: 1
+        base:
+          lat: 3.44
+          lon: -76.525
+    CuadrillaResultado:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        nombre:
+          type: string
+        zona_id:
+          type: integer
+        base:
+          $ref: '#/components/schemas/Ubicacion'
+        activa:
+          type: boolean
+        fecha:
+          type: string
+          format: date
+          description: Fecha de la membresía mostrada
+        miembros:
+          type: array
+          items:
+            $ref: '#/components/schemas/MiembroCuadrilla'
+      required:
+      - id
+      - nombre
+      - zona_id
+      - base
+      - activa
+      - miembros
+    Miembros:
+      type: object
+      description: Membresía de un día. Reemplaza la que la cuadrilla tenía esa fecha. Exactamente un responsable.
+      properties:
+        fecha:
+          type: string
+          format: date
+        miembros:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/MiembroCuadrilla'
+      required:
+      - fecha
+      - miembros
+      example:
+        fecha: '2026-12-09'
+        miembros:
+        - usuario_idp: tec-118
+          nombre: Luis Pérez
+          es_responsable: true
+        - usuario_idp: tec-121
+          nombre: Ana Ríos
+          es_responsable: false
+    Estado:
+      type: object
+      properties:
+        estado:
+          type: string
+          enum:
+          - ok
+          - degradado
+        dependencias:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - estado
+    Error:
+      type: object
+      properties:
+        codigo:
+          type: string
+          description: Código corto del error, por ejemplo ESTADO_INCOMPATIBLE
+        mensaje:
+          type: string
+          description: Explicación para la persona usuaria
+        detalle:
+          type: string
+          description: Fila, campo o dato que causó el error (opcional)
+      required:
+      - codigo
+      - mensaje
+      description: Error detallado. Formato propuesto, por confirmar.
+    MiembroCuadrilla:
+      type: object
+      properties:
+        usuario_idp:
+          type: string
+          description: Id del usuario del técnico en Keycloak (sub del token)
+        nombre:
+          type: string
+          maxLength: 100
+        es_responsable:
+          type: boolean
+          default: false
+      required:
+      - usuario_idp
+      - nombre
+  responses:
+    '400':
+      description: Datos inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    '403':
+      description: Falta la identidad o el rol no puede hacer esta operación sobre este recurso
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    '404':
+      description: Recurso desconocido
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    '409':
+      description: Estado, versión o asignación incompatible
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    '422':
+      description: Falta un objeto en S3 o difiere su hash
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  parameters:
+    UsuarioId:
+      name: X-Usuario-Id
+      in: header
+      required: true
+      description: sub del token de Keycloak, puesto por el BFF (ADR-0016)
+      schema:
+        type: string
+    UsuarioRol:
+      name: X-Usuario-Rol
+      in: header
+      required: true
+      description: Rol con el que actúa el usuario, puesto por el BFF (ADR-0016)
+      schema:
+        type: string
+        enum:
+        - CIUDADANO
+        - OPERADOR
+        - TECNICO
+        - SUPERVISOR
+        - AUDITOR
+        - ADMINISTRADOR
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Id de la operación completa; se copia en el correlation_id de los eventos y en los logs
+      schema:
+        type: string
+        format: uuid

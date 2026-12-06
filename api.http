@@ -1,0 +1,77 @@
+### Pruebas de ms-operaciones con la extensión REST Client de VS Code.
+### Solo: http://localhost:8082 (make start). Desde el paraguas: http://localhost:9080/ms-operaciones
+### Las cabeceras X-Usuario-* simulan las que pone el BFF después de validar el token (ADR-0016).
+### Antes: make evento E="registrado 101 ALTA" y make evento E="registrado 102 NORMAL 3.4380 -76.5230"
+
+@base = http://localhost:8082
+@hoy = {{$datetime 'YYYY-MM-DD'}}
+
+### ---------- Administrador: cuadrillas del día ----------
+
+### Cuadrillas (las de prueba: Cuadrilla 4 y Cuadrilla 7)
+GET {{base}}/cuadrillas
+X-Usuario-Id: adm-1
+X-Usuario-Rol: ADMINISTRADOR
+
+### Técnicos de la Cuadrilla 4 hoy (Luis es el responsable)
+PUT {{base}}/cuadrillas/1/miembros
+Content-Type: application/json
+X-Usuario-Id: adm-1
+X-Usuario-Rol: ADMINISTRADOR
+
+{
+  "fecha": "{{hoy}}",
+  "miembros": [
+    { "usuario_idp": "tec-118", "nombre": "Luis Pérez", "es_responsable": true },
+    { "usuario_idp": "tec-121", "nombre": "Ana Ríos", "es_responsable": false }
+  ]
+}
+
+### ---------- Supervisor: sugerir y asignar la ruta (saga 1) ----------
+
+### Sugerencia para la zona 1: cuadrilla más cercana y paradas desde la mayor prioridad
+# @name sugerencia
+GET {{base}}/rutas/sugerencia?zona=1
+X-Usuario-Id: sup-1
+X-Usuario-Rol: SUPERVISOR
+
+### Asignar la ruta con los radicados sugeridos, en ese orden
+# @name ruta
+POST {{base}}/rutas
+Content-Type: application/json
+X-Usuario-Id: sup-1
+X-Usuario-Rol: SUPERVISOR
+
+{
+  "cuadrilla_id": 1,
+  "fecha": "{{hoy}}",
+  "radicados": [
+    "{{sugerencia.response.body.$[0].paradas[0].radicado}}",
+    "{{sugerencia.response.body.$[0].paradas[1].radicado}}"
+  ]
+}
+
+### Retirar la segunda orden de la ruta (saga 6)
+POST {{base}}/ordenes/{{ruta.response.body.ordenes[1].orden_id}}/retirar
+X-Usuario-Id: sup-1
+X-Usuario-Rol: SUPERVISOR
+
+### ---------- Técnico: la jornada ----------
+
+### Ruta del día de la cuadrilla del técnico
+GET {{base}}/jornada
+X-Usuario-Id: tec-121
+X-Usuario-Rol: TECNICO
+
+### Iniciar la jornada
+POST {{base}}/jornada/iniciar
+X-Usuario-Id: tec-118
+X-Usuario-Rol: TECNICO
+
+### Finalizar: lo no atendido pasa a la ruta de mañana
+POST {{base}}/jornada/finalizar
+X-Usuario-Id: tec-118
+X-Usuario-Rol: TECNICO
+
+### ---------- Salud ----------
+GET {{base}}/health

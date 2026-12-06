@@ -1,0 +1,43 @@
+# Configuración de ms-operaciones. Lo que cambia entre entornos llega por variables de entorno (guía 5).
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: ms-operaciones
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/operaciones}
+    username: ${SPRING_DATASOURCE_USERNAME:operaciones}
+    password: ${SPRING_DATASOURCE_PASSWORD:operaciones}
+  flyway:
+    locations: classpath:db/migration
+  data:
+    redis:
+      url: ${EVENTOS_REDIS_URL:redis://localhost:6379}
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    time-zone: America/Bogota
+    serialization:
+      write-dates-as-timestamps: false
+  threads:
+    virtual:
+      enabled: true
+
+eventos:
+  # Lo que publica este servicio (outbox → Redis Streams, ADR-0009).
+  stream: eventos.operaciones
+  publicador:
+    activo: true
+    intervalo-ms: 1000
+  # Lo que escucha: los eventos de ms-reportes, con su propio grupo de consumo.
+  consumo:
+    activo: true
+    stream: eventos.reportes
+    grupo: ms-operaciones
+    consumidor: ${HOSTNAME:ms-operaciones-local}
+    intervalo-ms: 500
+
+logging:
+  level:
+    co.alumbrado.operaciones: INFO

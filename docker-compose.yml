@@ -1,0 +1,58 @@
+# Entorno para trabajar ms-operaciones solo (guía 4): el servicio, su base y el Redis de eventos.
+# Usa puertos distintos a los de ms-reportes para poder tener los dos abiertos a la vez.
+# Para levantar todo el sistema se usa deploy/docker-compose.yml del repositorio alumbrado-publico-microservicios.
+name: ms-operaciones
+
+services:
+  ms-operaciones:
+    build:
+      context: .
+      target: dev
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db-operaciones:5432/operaciones
+      SPRING_DATASOURCE_USERNAME: operaciones
+      SPRING_DATASOURCE_PASSWORD: ${DB_OPERACIONES_PASSWORD}
+      EVENTOS_REDIS_URL: redis://redis-eventos:6379
+    ports:
+      - "8082:8080"
+    volumes:
+      - ./src:/app/src            # se edita en el computador y corre en el contenedor (guía 6a)
+      - m2:/root/.m2
+    depends_on:
+      db-operaciones:
+        condition: service_healthy
+      redis-eventos:
+        condition: service_healthy
+
+  db-operaciones:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: operaciones
+      POSTGRES_USER: operaciones
+      POSTGRES_PASSWORD: ${DB_OPERACIONES_PASSWORD}
+    ports:
+      - "5434:5432"               # para DBeaver: localhost:5434
+    volumes:
+      - datos-operaciones:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U operaciones -d operaciones"]
+      interval: 5s
+      retries: 10
+
+  redis-eventos:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+    ports:
+      - "6381:6379"               # para redis-cli o RedisInsight: localhost:6381
+    volumes:
+      - datos-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  datos-operaciones:
+  datos-redis:
+  m2:
