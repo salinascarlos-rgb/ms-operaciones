@@ -3,13 +3,15 @@
 #   dev/eventos/publicar.sh registrado REPORTE [PRIORIDAD] [LAT] [LON]   principal nuevo con la luminaria identificada
 #   dev/eventos/publicar.sh anulado    REPORTE                           el reporte se anuló (saga 4)
 #   dev/eventos/publicar.sh rechazo    REPORTE ORDEN                     ms-reportes no pudo programarlo (saga 1, C1)
+#   dev/eventos/publicar.sh reparado   REPORTE ORDEN VISITA              el reporte pasó a REPARADO (la visita va al auditor)
+#   dev/eventos/publicar.sh noaplicada REPORTE ORDEN VISITA              el reporte estaba anulado (saga 2, compensación)
 set -euo pipefail
 
 uuid() { cat /proc/sys/kernel/random/uuid; }
 ahora() { date +%Y-%m-%dT%H:%M:%S%:z; }
 radicado() { echo "AP-$(date +%Y)-$(tr -dc 'A-HJ-NP-Z0-9' < /dev/urandom | head -c 6)"; }
 
-tipo="${1:?Uso: publicar.sh registrado|anulado|rechazo REPORTE [...]}"
+tipo="${1:?Uso: publicar.sh registrado|anulado|rechazo|reparado|noaplicada REPORTE [...]}"
 reporte="${2:?Falta el id del reporte}"
 
 case "$tipo" in
@@ -30,6 +32,14 @@ JSON
     evento="ProgramacionRechazada"
     orden="${3:?Falta el id de la orden}"
     payload="{\"reporte_id\": $reporte, \"orden_id\": $orden, \"motivo\": \"YA_PROGRAMADO\"}" ;;
+  reparado)
+    evento="ReporteReparado"
+    orden="${3:?Falta el id de la orden}"; visita="${4:?Falta el id de la visita}"
+    payload="{\"reporte_id\": $reporte, \"orden_id\": $orden, \"visita_id\": $visita}" ;;
+  noaplicada)
+    evento="ReparacionNoAplicada"
+    orden="${3:?Falta el id de la orden}"; visita="${4:?Falta el id de la visita}"
+    payload="{\"reporte_id\": $reporte, \"orden_id\": $orden, \"visita_id\": $visita, \"motivo\": \"REPORTE_ANULADO\"}" ;;
   *) echo "Tipo desconocido: $tipo" >&2; exit 1 ;;
 esac
 

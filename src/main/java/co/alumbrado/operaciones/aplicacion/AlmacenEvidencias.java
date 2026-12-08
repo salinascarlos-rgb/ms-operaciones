@@ -11,6 +11,9 @@ public interface AlmacenEvidencias {
      */
     UrlSubida firmarSubida(String clave, String sha256);
 
+    /** URL de lectura válida 5 minutos, para que el auditor vea la foto sin que el bucket sea público. */
+    String firmarLectura(String clave);
+
     /** Revisa que el objeto exista y que su hash declarado sea el esperado. */
     Verificacion verificar(String clave, String sha256);
 

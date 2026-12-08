@@ -140,5 +140,29 @@ X-Usuario-Rol: TECNICO
   "observaciones": "Portón cerrado"
 }
 
+### ---------- Auditor: cola y dictamen (JS 5.1 y 5.2) ----------
+### La visita entra a la cola cuando ms-reportes publica ReporteReparado. Para simularlo:
+###   make evento E="reparado <reporte_id> <orden_id> <visita_id>"
+
+@visita = 1
+
+### Visitas por revisar (primero las que tienen alertas), con URLs de lectura de las fotos
+GET {{base}}/auditoria/pendientes
+X-Usuario-Id: aud-1
+X-Usuario-Rol: AUDITOR
+
+### Aprobar: la orden queda APROBADA y se publica CierreAprobado
+POST {{base}}/auditoria/{{visita}}/aprobar
+X-Usuario-Id: aud-1
+X-Usuario-Rol: AUDITOR
+
+### O rechazar: la orden vuelve de primera a la ruta de la cuadrilla y se publica CierreRechazado
+POST {{base}}/auditoria/{{visita}}/rechazar
+Content-Type: application/json
+X-Usuario-Id: aud-1
+X-Usuario-Rol: AUDITOR
+
+{ "observacion": "La foto de la luminaria encendida es de otro poste" }
+
 ### ---------- Salud ----------
 GET {{base}}/health

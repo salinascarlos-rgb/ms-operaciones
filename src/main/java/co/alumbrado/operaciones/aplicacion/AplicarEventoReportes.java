@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   la proyección reporte_asignable.
  * - ReporteAnulado cancela la orden activa del reporte (saga 4, paso T2).
  * - ProgramacionRechazada cancela la orden que ms-reportes no pudo programar (saga 1, compensación C1).
+ * - ReporteReparado habilita la visita en la cola del auditor (saga 2, T3).
+ * - ReparacionNoAplicada deja la visita sin efecto y cancela la orden una sola vez (saga 2, compensación).
  */
 @Service
 public class AplicarEventoReportes {
@@ -32,13 +34,16 @@ public class AplicarEventoReportes {
     private final ProyeccionReportes proyeccion;
     private final OperacionRepositorio operaciones;
     private final CancelarOrden cancelarOrden;
+    private final AuditoriaRepositorio auditoria;
 
     public AplicarEventoReportes(EventosProcesados procesados, ProyeccionReportes proyeccion,
-                                 OperacionRepositorio operaciones, CancelarOrden cancelarOrden) {
+                                 OperacionRepositorio operaciones, CancelarOrden cancelarOrden,
+                                 AuditoriaRepositorio auditoria) {
         this.procesados = procesados;
         this.proyeccion = proyeccion;
         this.operaciones = operaciones;
         this.cancelarOrden = cancelarOrden;
+        this.auditoria = auditoria;
     }
 
     /** Evento leído del stream: el sobre común del catálogo de eventos. */
@@ -74,6 +79,14 @@ public class AplicarEventoReportes {
             case "ProgramacionRechazada" -> operaciones.bloquearOrden(largo(p, "orden_id"))
                     .filter(o -> o.estado().esActiva())
                     .ifPresent(o -> cancelarOrden.cancelar(o, MotivoCancelacion.PROGRAMACION_RECHAZADA, actor));
+            case "ReporteReparado" -> auditoria.habilitar(largo(p, "visita_id"));
+            case "ReparacionNoAplicada" -> {
+                auditoria.dejarSinEfecto(largo(p, "visita_id"));
+                // Si ReporteAnulado llegó antes, la orden ya está cancelada y no se cancela otra vez.
+                operaciones.bloquearOrden(largo(p, "orden_id"))
+                        .filter(o -> o.estado().esActiva())
+                        .ifPresent(o -> cancelarOrden.cancelar(o, MotivoCancelacion.REPARACION_NO_APLICADA, actor));
+            }
             default -> log.debug("Evento {} sin efecto en ms-operaciones", e.tipo());
         }
         return true;
