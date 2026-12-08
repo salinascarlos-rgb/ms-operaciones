@@ -38,6 +38,15 @@ eventos:
     consumidor: ${HOSTNAME:ms-operaciones-local}
     intervalo-ms: 500
 
+# Fotos de la evidencia (Actions 13 y 14). El bucket es el mismo de ms-reportes.
+s3:
+  endpoint: ${S3_ENDPOINT:http://localhost:8334}
+  endpoint-publico: ${S3_ENDPOINT_PUBLICO:http://localhost:8334}
+  region: ${S3_REGION:us-east-1}
+  access-key: ${S3_ACCESS_KEY:alumbrado}
+  secret-key: ${S3_SECRET_KEY:cambiar-minimo-8}
+  bucket: ${S3_BUCKET:alumbrado-evidencias}
+
 logging:
   level:
     co.alumbrado.operaciones: INFO

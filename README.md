@@ -15,7 +15,7 @@ Solo **Docker** (con Docker Compose v2) y **make**.
 
 | Comando | Qué hace |
 |---|---|
-| `make start` | Levanta el servicio con su base y Redis (puerto **8082**). Las migraciones corren al arrancar. |
+| `make start` | Levanta el servicio con su base, Redis y S3 (puerto **8082**). Las migraciones corren al arrancar. |
 | `make stop` / `make logs` | Detiene / sigue los logs. |
 | `make recargar` | Recompila dentro del contenedor; devtools reinicia la app (recarga en caliente). |
 | `make test` | Todas las pruebas con cobertura (`target/site/jacoco/index.html`). |
@@ -23,7 +23,7 @@ Solo **Docker** (con Docker Compose v2) y **make**.
 | `make evento E="…"` | Publica un evento de prueba de ms-reportes (ver abajo). |
 | `make migrate` / `make clean` / `make psql` / `make redis-cli` | Migraciones, limpieza total y consolas. |
 
-Puertos en el computador: servicio `8082`, PostgreSQL `5434`, Redis `6381`. Son distintos a los de ms-reportes para poder tener los dos abiertos a la vez.
+Puertos en el computador: servicio `8082`, PostgreSQL `5434`, Redis `6381`, S3 (SeaweedFS) `8334`. Son distintos a los de ms-reportes para poder tener los dos abiertos a la vez.
 
 ## Qué está implementado (primera entrega)
 
@@ -38,7 +38,9 @@ Puertos en el computador: servicio `8082`, PostgreSQL `5434`, Redis `6381`. Son 
 | `POST /ordenes/{id}/retirar` | Action 9 · saga 6 | ✔ |
 | `GET /jornada`, `POST /jornada/iniciar`, `POST /jornada/finalizar` | Query 7, Actions 11 y 12 · JS 3.1 | ✔ traslado de pendientes al día siguiente |
 | `GET /ping`, `GET /health` | ADR-0016 | ✔ |
-| Visitas con evidencia en S3, reasignar, reprogramar, auditoría (aprobar/rechazar), sagas 2, 3 y 5 | JS 3.2, 5.1, 5.2 | Segunda entrega |
+| `POST /ordenes/{id}/evidencias/urls` | Action 13 · JS 3.2 | ✔ una URL firmada por foto en `pendientes/{id_operacion}/` |
+| `POST /ordenes/{id}/visitas` | Action 14 · JS 3.2 | ✔ verifica las fotos en S3, alerta a más de 50 m, publica ReparacionRegistrada o VisitaSinReparacion |
+| Reasignar, reprogramar, auditoría (aprobar/rechazar), sagas 2, 3 y 5 | JS 5.1, 5.2 | Segunda entrega |
 
 ## Probar a mano (sin ms-reportes)
 

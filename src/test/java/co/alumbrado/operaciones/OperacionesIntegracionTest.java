@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import co.alumbrado.operaciones.aplicacion.AlmacenEvidencias;
 import co.alumbrado.operaciones.infraestructura.eventos.ConsumidorEventosReportes;
 import co.alumbrado.operaciones.infraestructura.eventos.PublicadorOutbox;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.StreamRecords;
@@ -67,6 +70,10 @@ class OperacionesIntegracionTest {
         r.add("spring.datasource.password", DB::getPassword);
         r.add("spring.data.redis.url", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
     }
+
+    /** S3 se simula; las visitas y sus fotos se prueban en VisitasIntegracionTest. */
+    @MockBean
+    AlmacenEvidencias almacen;
 
     @Autowired
     MockMvc mvc;
@@ -327,11 +334,13 @@ class OperacionesIntegracionTest {
 
     @Test
     void pingYHealth() throws Exception {
+        when(almacen.disponible()).thenReturn(true);
         mvc.perform(get("/ping")).andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("ok"));
         mvc.perform(get("/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dependencias['db-operaciones']").value("ok"))
-                .andExpect(jsonPath("$.dependencias['redis-eventos']").value("ok"));
+                .andExpect(jsonPath("$.dependencias['redis-eventos']").value("ok"))
+                .andExpect(jsonPath("$.dependencias['s3']").value("ok"));
     }
 
     // ---------- Ayudas ----------

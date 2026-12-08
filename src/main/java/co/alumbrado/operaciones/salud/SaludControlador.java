@@ -1,5 +1,6 @@
 package co.alumbrado.operaciones.salud;
 
+import co.alumbrado.operaciones.aplicacion.AlmacenEvidencias;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -12,18 +13,20 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Salud del servicio (ADR-0016). /ping: el proceso vive. /health: db-operaciones y redis-eventos responden.
- * S3 se agregará cuando el servicio maneje evidencias.
+ * Salud del servicio (ADR-0016). /ping: el proceso vive. /health: db-operaciones, redis-eventos
+ * y el bucket de evidencias en S3.
  */
 @RestController
 public class SaludControlador {
 
     private final JdbcClient jdbc;
     private final StringRedisTemplate redis;
+    private final AlmacenEvidencias almacen;
 
-    public SaludControlador(JdbcClient jdbc, StringRedisTemplate redis) {
+    public SaludControlador(JdbcClient jdbc, StringRedisTemplate redis, AlmacenEvidencias almacen) {
         this.jdbc = jdbc;
         this.redis = redis;
+        this.almacen = almacen;
     }
 
     @GetMapping("/ping")
@@ -37,6 +40,7 @@ public class SaludControlador {
         dependencias.put("db-operaciones", revisar(() -> jdbc.sql("SELECT 1").query(Integer.class).single() == 1));
         dependencias.put("redis-eventos", revisar(() -> "PONG".equalsIgnoreCase(
                 redis.execute((RedisCallback<String>) c -> c.ping()))));
+        dependencias.put("s3", revisar(almacen::disponible));
         boolean todoBien = dependencias.values().stream().allMatch("ok"::equals);
         Map<String, Object> cuerpo = new LinkedHashMap<>();
         cuerpo.put("estado", todoBien ? "ok" : "degradado");
