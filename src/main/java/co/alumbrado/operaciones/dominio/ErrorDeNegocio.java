@@ -12,7 +12,8 @@ public class ErrorDeNegocio extends RuntimeException {
         DATOS_INVALIDOS,   // 400
         NO_AUTORIZADO,     // 403
         NO_ENCONTRADO,     // 404
-        CONFLICTO          // 409
+        CONFLICTO,         // 409
+        EVIDENCIA_INVALIDA // 422: falta una foto en S3 o su hash no coincide
     }
 
     private final Tipo tipo;
@@ -40,6 +41,10 @@ public class ErrorDeNegocio extends RuntimeException {
 
     public static ErrorDeNegocio conflicto(String codigo, String mensaje, String detalle) {
         return new ErrorDeNegocio(Tipo.CONFLICTO, codigo, mensaje, detalle);
+    }
+
+    public static ErrorDeNegocio evidenciaInvalida(String codigo, String mensaje, String detalle) {
+        return new ErrorDeNegocio(Tipo.EVIDENCIA_INVALIDA, codigo, mensaje, detalle);
     }
 
     public Tipo tipo() {

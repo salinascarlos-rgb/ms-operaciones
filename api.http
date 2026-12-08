@@ -73,5 +73,72 @@ POST {{base}}/jornada/finalizar
 X-Usuario-Id: tec-118
 X-Usuario-Rol: TECNICO
 
+### ---------- Técnico: fotos y visita (JS 3.2) ----------
+### Tomar orden_id y version_orden de GET /jornada. El id_operacion lo genera la app y se repite en cada reintento.
+### sha256 es el hash de cada foto: sha256sum foto.jpg
+
+@orden = 1
+@version = 0
+@operacion = 6f1c2a9e-3b7d-4c55-9a10-2e8f4b6d7c01
+
+### 1. Pedir las URLs de subida
+# @name urls
+POST {{base}}/ordenes/{{orden}}/evidencias/urls
+Content-Type: application/json
+X-Usuario-Id: tec-118
+X-Usuario-Rol: TECNICO
+
+{
+  "id_operacion": "{{operacion}}",
+  "ocurrida_en": "{{$datetime iso8601}}",
+  "version_orden": {{version}},
+  "fotos": [
+    { "tipo": "INTERVENIDA", "sha256": "1111111111111111111111111111111111111111111111111111111111111111" },
+    { "tipo": "ENCENDIDA", "sha256": "2222222222222222222222222222222222222222222222222222222222222222" }
+  ]
+}
+
+### 2. Subir cada foto con su URL (desde la terminal):
+###   curl -X PUT -H "Content-Type: image/jpeg" -H "x-amz-meta-sha256: <sha256>" --data-binary @foto.jpg "<url_subida>"
+
+### 3a. Confirmar la visita REPARADA (las claves son las que devolvió el paso 1)
+POST {{base}}/ordenes/{{orden}}/visitas
+Content-Type: application/json
+Idempotency-Key: {{operacion}}
+X-Usuario-Id: tec-118
+X-Usuario-Rol: TECNICO
+
+{
+  "id_operacion": "{{operacion}}",
+  "version_orden": {{version}},
+  "ocurrida_en": "{{$datetime iso8601}}",
+  "resultado": "REPARADA",
+  "observaciones": "Se cambió la fotocelda",
+  "evidencias": [
+    { "clave": "{{urls.response.body.urls[0].clave}}", "tipo": "INTERVENIDA",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "latitud": 3.4372, "longitud": -76.5225, "tomada_en": "{{$datetime iso8601}}" },
+    { "clave": "{{urls.response.body.urls[1].clave}}", "tipo": "ENCENDIDA",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "latitud": 3.4372, "longitud": -76.5225, "tomada_en": "{{$datetime iso8601}}" }
+  ]
+}
+
+### 3b. O confirmarla NO_REPARADA (no necesita fotos; usar otro id_operacion)
+POST {{base}}/ordenes/{{orden}}/visitas
+Content-Type: application/json
+Idempotency-Key: 0b9d7e2c-1a4f-4e8b-b6c3-5d2a9f8e7c10
+X-Usuario-Id: tec-118
+X-Usuario-Rol: TECNICO
+
+{
+  "id_operacion": "0b9d7e2c-1a4f-4e8b-b6c3-5d2a9f8e7c10",
+  "version_orden": {{version}},
+  "ocurrida_en": "{{$datetime iso8601}}",
+  "resultado": "NO_REPARADA",
+  "motivo_no_reparacion": "ACCESO_IMPEDIDO",
+  "observaciones": "Portón cerrado"
+}
+
 ### ---------- Salud ----------
 GET {{base}}/health

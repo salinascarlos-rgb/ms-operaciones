@@ -1,4 +1,4 @@
-# Entorno para trabajar ms-operaciones solo (guía 4): el servicio, su base y el Redis de eventos.
+# Entorno para trabajar ms-operaciones solo (guía 4): el servicio, su base, el Redis de eventos y S3 (SeaweedFS).
 # Usa puertos distintos a los de ms-reportes para poder tener los dos abiertos a la vez.
 # Para levantar todo el sistema se usa deploy/docker-compose.yml del repositorio alumbrado-publico-microservicios.
 name: ms-operaciones
@@ -14,6 +14,10 @@ services:
       SPRING_DATASOURCE_USERNAME: operaciones
       SPRING_DATASOURCE_PASSWORD: ${DB_OPERACIONES_PASSWORD}
       EVENTOS_REDIS_URL: redis://redis-eventos:6379
+      S3_ENDPOINT: http://s3:8333                   # para verificar y copiar objetos dentro de la red
+      S3_ENDPOINT_PUBLICO: ${S3_ENDPOINT_PUBLICO}     # para firmar URLs que usa el teléfono del técnico
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
     ports:
       - "8082:8080"
     volumes:
@@ -24,6 +28,8 @@ services:
         condition: service_healthy
       redis-eventos:
         condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
 
   db-operaciones:
     image: postgis/postgis:16-3.4
@@ -52,7 +58,38 @@ services:
       interval: 5s
       retries: 10
 
+  # S3 local. Usa el puerto 8334 para no chocar con el de ms-reportes (8333) si los dos están abiertos.
+  s3:
+    image: chrislusf/seaweedfs:3.80
+    entrypoint: ["/bin/sh", "/init/iniciar-s3.sh"]
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+    ports:
+      - "8334:8333"
+    volumes:
+      - datos-s3:/data
+      - ./dev/s3:/init:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/status || exit 1"]
+      interval: 5s
+      retries: 20
+
+  s3-init:
+    image: amazon/aws-cli:2.17.0
+    depends_on:
+      s3:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "/init/crear-bucket.sh"]
+    volumes:
+      - ./dev/s3:/init:ro
+
 volumes:
   datos-operaciones:
   datos-redis:
+  datos-s3:
   m2:

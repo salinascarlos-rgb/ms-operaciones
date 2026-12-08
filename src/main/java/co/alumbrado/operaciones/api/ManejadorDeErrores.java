@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -29,6 +30,7 @@ public class ManejadorDeErrores {
             case NO_AUTORIZADO -> HttpStatus.FORBIDDEN;
             case NO_ENCONTRADO -> HttpStatus.NOT_FOUND;
             case CONFLICTO -> HttpStatus.CONFLICT;
+            case EVIDENCIA_INVALIDA -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
         return ResponseEntity.status(estado).body(new ErrorRespuesta(e.codigo(), e.getMessage(), e.detalle()));
     }
@@ -42,7 +44,7 @@ public class ManejadorDeErrores {
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-            MissingServletRequestParameterException.class})
+            MissingServletRequestParameterException.class, MissingRequestHeaderException.class})
     ResponseEntity<ErrorRespuesta> formato(Exception e) {
         return invalidos("La petición no tiene el formato esperado.", null);
     }
