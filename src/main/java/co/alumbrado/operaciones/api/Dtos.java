@@ -4,6 +4,7 @@ import co.alumbrado.operaciones.dominio.EstadoOrden;
 import co.alumbrado.operaciones.dominio.MotivoNoReparacion;
 import co.alumbrado.operaciones.dominio.Prioridad;
 import co.alumbrado.operaciones.dominio.Punto;
+import co.alumbrado.operaciones.dominio.ResultadoAuditoria;
 import co.alumbrado.operaciones.dominio.ResultadoVisita;
 import co.alumbrado.operaciones.dominio.TipoFoto;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -130,5 +131,21 @@ public final class Dtos {
 
     public record VisitaRegistrada(long visitaId, ResultadoVisita resultado, EstadoOrden estadoOrden,
                                    List<String> alertas) {
+    }
+
+    // ---------- Auditoría ----------
+
+    public record FotoLectura(TipoFoto tipo, String urlLectura) {
+    }
+
+    public record VisitaPendiente(long visitaId, long ordenId, String posteCodigo, OffsetDateTime ocurridaEn,
+                                  List<String> alertas, List<FotoLectura> fotos) {
+    }
+
+    public record Rechazo(@NotBlank @Size(max = 500) String observacion) {
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record Dictamen(long visitaId, ResultadoAuditoria dictamen, String observacion, EstadoOrden estadoOrden) {
     }
 }

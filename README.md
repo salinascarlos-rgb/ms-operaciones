@@ -40,7 +40,11 @@ Puertos en el computador: servicio `8082`, PostgreSQL `5434`, Redis `6381`, S3 (
 | `GET /ping`, `GET /health` | ADR-0016 | ✔ |
 | `POST /ordenes/{id}/evidencias/urls` | Action 13 · JS 3.2 | ✔ una URL firmada por foto en `pendientes/{id_operacion}/` |
 | `POST /ordenes/{id}/visitas` | Action 14 · JS 3.2 | ✔ verifica las fotos en S3, alerta a más de 50 m, publica ReparacionRegistrada o VisitaSinReparacion |
-| Reasignar, reprogramar, auditoría (aprobar/rechazar), sagas 2, 3 y 5 | JS 5.1, 5.2 | Segunda entrega |
+| `ReporteReparado` → la visita entra a la cola del auditor; `ReparacionNoAplicada` → visita sin efecto y orden cancelada | Saga 2 | ✔ |
+| `GET /auditoria/pendientes` | Query 8 · JS 5.1 | ✔ primero las que tienen alertas, con URLs de lectura de 5 minutos |
+| `POST /auditoria/{visitaId}/aprobar` | Action 15 · JS 5.1 | ✔ publica CierreAprobado |
+| `POST /auditoria/{visitaId}/rechazar` | Action 16 · saga 3 | ✔ la orden vuelve de primera a la siguiente jornada; publica CierreRechazado |
+| Reasignar y reprogramar, saga 5 | Actions 8 y 10 | Pendiente |
 
 ## Probar a mano (sin ms-reportes)
 
@@ -57,6 +61,8 @@ Luego, con la extensión REST Client de VS Code, abre [`api.http`](api.http): cr
 ```bash
 make evento E="rechazo 101 1"                  # ms-reportes no pudo programar el reporte 101 (orden 1): C1
 make evento E="anulado 102"                    # el reporte 102 se anuló: su orden se cancela (saga 4)
+make evento E="reparado 101 1 1"               # ms-reportes pasó el 101 a REPARADO: la visita 1 va al auditor
+make evento E="noaplicada 101 1 1"             # el 101 estaba anulado: visita sin efecto y orden cancelada (saga 2)
 make redis-cli                                 # y dentro: XRANGE eventos.operaciones - +
 ```
 
