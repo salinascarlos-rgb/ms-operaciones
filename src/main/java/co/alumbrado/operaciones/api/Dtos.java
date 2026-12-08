@@ -148,4 +148,15 @@ public final class Dtos {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Dictamen(long visitaId, ResultadoAuditoria dictamen, String observacion, EstadoOrden estadoOrden) {
     }
+
+    // ---------- Reasignar y reprogramar ----------
+
+    public record Reasignacion(@NotNull Long cuadrillaDestinoId, Long rutaDestinoId, LocalDate fechaDestino) {
+    }
+
+    public record Reprogramacion(@NotNull Long rutaDestinoId) {
+    }
+
+    public record OrdenMovida(long ordenId, long cuadrillaId, long rutaId, int posicion, EstadoOrden estado) {
+    }
 }

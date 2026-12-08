@@ -56,6 +56,22 @@ POST {{base}}/ordenes/{{ruta.response.body.ordenes[1].orden_id}}/retirar
 X-Usuario-Id: sup-1
 X-Usuario-Rol: SUPERVISOR
 
+### Reasignar la primera orden a la Cuadrilla 7, en su ruta de hoy (saga 5)
+POST {{base}}/ordenes/{{ruta.response.body.ordenes[0].orden_id}}/reasignar
+Content-Type: application/json
+X-Usuario-Id: sup-1
+X-Usuario-Rol: SUPERVISOR
+
+{ "cuadrilla_destino_id": 2, "fecha_destino": "{{hoy}}" }
+
+### Reprogramar una orden SUSPENDIDA (después de una visita NO_REPARADA) en una ruta
+POST {{base}}/ordenes/{{orden}}/reprogramar
+Content-Type: application/json
+X-Usuario-Id: sup-1
+X-Usuario-Rol: SUPERVISOR
+
+{ "ruta_destino_id": 1 }
+
 ### ---------- Técnico: la jornada ----------
 
 ### Ruta del día de la cuadrilla del técnico

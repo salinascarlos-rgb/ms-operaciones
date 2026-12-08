@@ -44,7 +44,8 @@ Puertos en el computador: servicio `8082`, PostgreSQL `5434`, Redis `6381`, S3 (
 | `GET /auditoria/pendientes` | Query 8 · JS 5.1 | ✔ primero las que tienen alertas, con URLs de lectura de 5 minutos |
 | `POST /auditoria/{visitaId}/aprobar` | Action 15 · JS 5.1 | ✔ publica CierreAprobado |
 | `POST /auditoria/{visitaId}/rechazar` | Action 16 · saga 3 | ✔ la orden vuelve de primera a la siguiente jornada; publica CierreRechazado |
-| Reasignar y reprogramar, saga 5 | Actions 8 y 10 | Pendiente |
+| `POST /ordenes/{id}/reasignar` | Action 8 · saga 5 | ✔ publica OrdenReasignada; acepta la visita de la cuadrilla anterior si ocurrió antes del traslado |
+| `POST /ordenes/{id}/reprogramar` | Action 10 · JS 4.2 | ✔ la orden SUSPENDIDA vuelve a ASIGNADA en la ruta indicada (puede ser de otra cuadrilla); publica OrdenReprogramada |
 
 ## Probar a mano (sin ms-reportes)
 
