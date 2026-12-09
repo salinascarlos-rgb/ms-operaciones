@@ -41,7 +41,7 @@ public class PedirUrlsEvidencia {
     @Transactional
     public Resultado ejecutar(long ordenId, UUID idOperacion, Instant ocurridaEn, int versionOrden,
                               List<FotoPedida> fotos, Identidad identidad) {
-        Orden orden = ordenDelTecnico.exigir(ordenId, versionOrden, ocurridaEn, identidad);
+        Orden orden = ordenDelTecnico.exigir(ordenId, versionOrden, ocurridaEn, identidad).orden();
         if (orden.estado() != EstadoOrden.ASIGNADA) {
             throw ErrorDeNegocio.conflicto("ESTADO_INCOMPATIBLE",
                     "Solo se suben fotos de una orden ASIGNADA.", orden.estado().name());

@@ -26,9 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
  * Action 14 (JS 3.2): el técnico confirma la visita. REPARADA verifica las fotos en S3, las copia a evidencias/ y
  * deja la orden EN_REVISION (publica ReparacionRegistrada). NO_REPARADA guarda el motivo y deja la orden SUSPENDIDA
  * (publica VisitaSinReparacion). La Idempotency-Key es el id_operacion: si la app reintenta, recibe la misma visita.
+ * Si la visita es de la cuadrilla anterior a una reasignación y ocurrió antes del traslado, se acepta y se retira la
+ * parada de la cuadrilla nueva (saga 5).
  */
 @Service
 public class RegistrarVisita {
+
+    static final String RETIRO_YA_ATENDIDA = "YA_ATENDIDA";
 
     private final OrdenDelTecnico ordenDelTecnico;
     private final OperacionRepositorio operaciones;
@@ -73,7 +77,9 @@ public class RegistrarVisita {
             ReglasVisita.exigirClave(f.clave(), c.idOperacion(), f.tipo(), f.sha256());
         }
 
-        Orden orden = ordenDelTecnico.exigir(c.ordenId(), c.versionOrden(), c.ocurridaEn(), identidad);
+        OrdenDelTecnico.OrdenVisitada visitada = ordenDelTecnico.exigir(c.ordenId(), c.versionOrden(),
+                c.ocurridaEn(), identidad);
+        Orden orden = visitada.orden();
         EstadoOrden nuevo = c.resultado().estadoResultante();
         orden.estado().exigirTransicion(nuevo);
         long tecnicoId = visitas.idTecnico(identidad.usuarioId()).orElseThrow(() ->
@@ -106,6 +112,12 @@ public class RegistrarVisita {
         int version = operaciones.cambiarEstado(orden.id(), nuevo, null, orden.version());
         if (c.motivo() != null) {
             visitas.marcarSuspension(orden.id(), c.motivo());
+        }
+        if (visitada.asignacionAnterior()) {
+            // Saga 5: la cuadrilla anterior ya la atendió; la nueva no debe ir.
+            for (long rutaId : operaciones.retirarParadas(orden.id(), RETIRO_YA_ATENDIDA)) {
+                operaciones.compactarPosiciones(rutaId);
+            }
         }
         operaciones.registrarHistorial(orden.id(), orden.estado(), nuevo,
                 c.motivo() != null ? c.motivo().name() : "VISITA_" + visitaId, identidad, c.ocurridaEn());
